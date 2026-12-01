@@ -12,6 +12,21 @@ Prérequis : Node.js 20 ou plus récent. L’application n’ajoute pas de clien
 4. Lancer `npm start`, puis ouvrir `http://localhost:3000`.
 5. Ouvrir `/admin`, se connecter et créer un code de partage. Il est montré une seule fois : le copier pour le transmettre.
 
+## Ajouter un produit depuis une intégration
+
+Le serveur accepte un produit JSON via `POST /api/integrations/products`. La requête doit inclure `Authorization: Bearer <PRODUCT_INGEST_KEY>` et `Content-Type: application/json`. Générez une clé aléatoire d’au moins 32 caractères (par exemple `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`), puis renseignez la même valeur dans `PRODUCT_INGEST_KEY` de `.env` en local et dans les variables d’environnement Vercel. Redémarrez ou redéployez après l’avoir ajoutée. Ne placez jamais cette clé dans le navigateur, une URL ou un dépôt Git.
+
+Exemple PowerShell avec `curl.exe` :
+
+```powershell
+curl.exe -X POST 'https://mon-site.example/api/integrations/products' `
+  -H 'Authorization: Bearer <PRODUCT_INGEST_KEY>' `
+  -H 'Content-Type: application/json' `
+  --data-raw '{"name":"Lampe de lecture","description":"Lampe compacte à pince","imageUrl":"https://boutique.example/lampe.jpg","price":24.90,"category":"Maison","shopUrl":"https://boutique.example/lampe","variants":[{"label":"Lot de 2","price":39.90}]}'
+```
+
+`name` est obligatoire. `description`, `imageUrl`, `price`, `category`, `shopUrl` et `variants` sont facultatifs ; les URL doivent être en HTTPS, et un produit peut avoir jusqu’à huit variantes. En cas de succès, la réponse `201` contient le produit enregistré avec son identifiant. Le serveur le sauvegarde dans Supabase avec les autres articles.
+
 À chaque visite, les proches choisissent « Connexion » et saisissent leur nom et leur code personnel à 4 chiffres. Lors de leur première visite, ils choisissent « Première visite » et remplissent dans l’ordre le code privé de la wishlist, leur nom, un code à 4 chiffres, puis sa confirmation. Un nom ne peut être utilisé que pour un seul accès ; plusieurs personnes peuvent choisir le même code. Le navigateur peut préremplir le nom, mais il reste modifiable. Les codes personnels sont hachés côté serveur. Les tentatives sont limitées ; ce code à 4 chiffres offre une protection plus faible qu’un mot de passe long et sert uniquement à un accès en lecture seule. En cas d’oubli, l’administrateur peut renouveler le code de partage, ce qui oblige tous les proches à recréer leur accès.
 
 À sa première connexion, chaque proche peut indiquer son budget total, ou continuer sans le préciser. Cette préférence est enregistrée avec son compte et place les cadeaux accessibles avec ce budget en premier ; elle ne retire aucun article de la wishlist. Le menu « Ordre d’affichage » permet aussi de trier du moins cher au plus cher ; sans budget enregistré, cet ordre est appliqué par défaut. Les articles sans prix restent en fin de liste.

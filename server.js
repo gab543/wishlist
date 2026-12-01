@@ -32,6 +32,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || '';
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const PRODUCT_INGEST_KEY = process.env.PRODUCT_INGEST_KEY || '';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PRODUCT_HTML_BYTES = 4_000_000;
 const DUMMY_PIN_SALT = '7f4a1c9e2b6d8a0c3e5f7091b2d4a6c8';
@@ -517,6 +518,22 @@ async function handle(req, res) {
   if (req.method === 'GET' && url.pathname === '/api/status') return json(req, res, 200, { configured: isConfigured() });
   if (url.pathname.startsWith('/api/')) {
     if (!isConfigured()) return json(req, res, 503, { error: 'Configure le mot de passe admin, la clé de session et les identifiants Supabase.' });
+    if (url.pathname === '/api/integrations/products' && req.method === 'POST') {
+      if (PRODUCT_INGEST_KEY.length < 32) return json(req, res, 503, { error: 'L’intégration produit n’est pas configurée côté serveur.' });
+      const authorization = req.headers.authorization || '';
+      const suppliedKey = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || '';
+      if (!safeEqual(suppliedKey, PRODUCT_INGEST_KEY)) return json(req, res, 401, { error: 'Clé d’intégration invalide.' });
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return json(req, res, 415, { error: 'Envoie le produit avec Content-Type: application/json.' });
+      let body;
+      try { body = await readBody(req); }
+      catch { return json(req, res, 400, { error: 'Le corps doit contenir un JSON valide de moins de 32 Ko.' }); }
+      if (!validItem(body)) return json(req, res, 400, { error: 'Produit invalide. Vérifiez le nom, les prix et les liens HTTPS.' });
+      const store = await readStore();
+      const item = normalizeItem(body);
+      store.items.push(item);
+      await writeStore(store);
+      return json(req, res, 201, { ok: true, product: item });
+    }
     if (req.method === 'POST' && url.pathname === '/api/login') {
       const ip = req.socket.remoteAddress || 'local';
       const entry = attempts.get(ip) || { count: 0, until: 0 };

@@ -111,3 +111,6 @@
 .price-sort select:focus-visible{outline:3px solid var(--clay);outline-offset:3px}
 @media(max-width:600px){.price-sort{justify-content:space-between;gap:8px;margin-bottom:10px}.price-sort label{font-size:11px}.price-sort select{flex:1;min-width:0;max-width:245px;min-height:46px;font-size:11px}}
 .budget-copy{color:#a34736;font-weight:600}
+.budget-skip{display:inline-flex;width:100%;min-height:48px;margin-top:8px;padding:0 20px;align-items:center;justify-content:center;border:1px solid transparent;border-radius:3px;background:#426b48;color:#fffefa;font-size:13px;font-weight:600;text-align:center;text-decoration:none}
+.budget-skip:hover{background:#345b3c;color:#fffefa}
+@media(max-width:600px){.budget-skip{min-height:50px}}
