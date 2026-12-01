@@ -25,21 +25,29 @@
         <h1>Des choses choisies<br><em>avec le cœur.</em></h1>
         <p class="hero-lede">Quelques objets qui me ressemblent, réunis ici pour les partager avec les personnes qui comptent.</p>
         <form class="access-form" id="access-form" novalidate>
-          <div id="code-step" class="hidden">
-            <label for="share-code">Code de partage</label>
-            <div class="input-wrap"><span aria-hidden="true" class="key-icon">⌘</span><input id="share-code" name="code" type="text" autocomplete="off" spellcheck="false" translate="no" placeholder="Saisir le code…" maxlength="80" disabled><button class="button button-dark" type="submit"><span>Continuer</span><span aria-hidden="true">↗</span></button></div>
-            <p class="form-note">Ce code sert à créer votre accès la première fois.</p>
-            <button class="text-button switch-code" id="back-to-login" type="button">J’ai déjà un accès</button>
-          </div>
           <div id="member-step">
+            <div class="access-tabs" role="group" aria-label="Choisir un parcours">
+              <span class="access-tabs-track" aria-hidden="true"></span>
+              <span class="access-tabs-indicator" id="access-tabs-indicator" aria-hidden="true"></span>
+              <button class="access-tab is-active" id="login-tab" type="button" aria-pressed="true">Connexion</button>
+              <button class="access-tab" id="register-tab" type="button" aria-pressed="false">Première visite</button>
+            </div>
             <p class="member-greeting" id="member-greeting"></p>
+            <div class="register-only hidden">
+              <label for="share-code">Code privé de la wishlist</label>
+              <input class="member-input" id="share-code" name="code" type="text" autocomplete="off" spellcheck="false" translate="no" placeholder="Saisir le code reçu" maxlength="80" disabled>
+              <p class="form-note field-note">Ce code est fourni par la personne qui partage la wishlist.</p>
+            </div>
             <label for="member-name" id="member-name-label">Votre nom</label>
             <input class="member-input" id="member-name" name="name" type="text" autocomplete="given-name" maxlength="80">
             <label for="member-password" id="member-password-label">Votre code à 4 chiffres</label>
-            <input class="member-input" id="member-password" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" placeholder="••••" minlength="4" maxlength="4">
+            <input class="member-input" id="member-password" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" autocomplete="new-password" placeholder="••••" minlength="4" maxlength="4">
+            <div class="register-only hidden">
+              <label for="member-pin-confirm">Confirmez votre code à 4 chiffres</label>
+              <input class="member-input" id="member-pin-confirm" name="pin-confirm" type="password" inputmode="numeric" pattern="[0-9]{4}" autocomplete="new-password" placeholder="••••" minlength="4" maxlength="4" disabled>
+            </div>
             <button class="button button-dark member-submit" id="member-submit" type="submit"><span>Ouvrir ma wishlist</span><span aria-hidden="true">↗</span></button>
             <p class="form-note" id="member-note"></p>
-            <button class="text-button switch-code" id="switch-code" type="button">Première connexion ? Rejoindre une wishlist</button>
           </div>
           <p class="form-error" id="access-error" role="status" aria-live="polite"></p>
         </form>

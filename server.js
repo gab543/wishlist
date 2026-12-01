@@ -565,27 +565,11 @@ async function handle(req, res) {
       const enrollment = signedCookieValue(req, 'herbier_enrollment');
       if (!enrollment || enrollment.codeHash !== store.shareCodeHash) return json(req, res, 401, { error: 'Le code a expiré. Saisissez-le à nouveau.' });
       if (!validMemberName(body.name) || !validMemberPin(body.pin)) return json(req, res, 400, { error: 'Saisissez votre nom et un code composé de 4 chiffres.' });
+      if (body.confirmPin !== body.pin) return json(req, res, 400, { error: 'Les deux codes ne correspondent pas.' });
       const name = body.name.trim().replace(/\s+/g, ' ');
       const nameKey = name.toLocaleLowerCase('fr-FR');
       const existingAccount = store.visitorAccounts.find((account) => account.nameKey === nameKey);
-      if (existingAccount) {
-        const ip = req.socket.remoteAddress || 'local';
-        const key = `enroll:${ip}:${nameKey}`;
-        const entry = attempts.get(key) || { count: 0, until: 0 };
-        if (entry.until > Date.now()) return json(req, res, 429, { error: 'Trop d’essais. Réessayez dans quelques minutes.' });
-        const attempted = await scrypt(body.pin, existingAccount.salt, 64);
-        if (!safeEqual(attempted.toString('hex'), existingAccount.passwordHash)) {
-          entry.count += 1;
-          if (entry.count >= 6) { entry.until = Date.now() + 10 * 60 * 1000; entry.count = 0; }
-          attempts.set(key, entry);
-          return json(req, res, 409, { error: 'Ce nom a déjà un accès. Vérifiez le nom et le code à 4 chiffres, ou revenez à la connexion.' });
-        }
-        attempts.delete(key);
-        return json(req, res, 200, { ok: true, name: existingAccount.name }, { 'Set-Cookie': [
-          ...memberCookies(req, existingAccount, store),
-          `herbier_enrollment=; ${cookieOptions(req)}; Max-Age=0`,
-        ] });
-      }
+      if (existingAccount) return json(req, res, 409, { error: 'Ce nom a déjà un accès. Revenez à Connexion ou choisissez un autre nom.' });
       const salt = crypto.randomBytes(16).toString('hex');
       const passwordHash = (await scrypt(body.pin, salt, 64)).toString('hex');
       const account = { id: crypto.randomUUID(), name, nameKey, salt, passwordHash };
@@ -613,7 +597,7 @@ async function handle(req, res) {
         entry.count += 1;
         if (entry.count >= 6) { entry.until = Date.now() + 10 * 60 * 1000; entry.count = 0; }
         attempts.set(key, entry);
-        return json(req, res, 401, { error: 'Nom ou code incorrect. Vérifiez-les puis réessayez.' });
+        return json(req, res, account ? 401 : 404, { error: account ? 'Le code à 4 chiffres ne correspond pas à ce nom.' : 'Aucun accès trouvé pour ce nom. Sélectionnez « Première visite » pour en créer un.' });
       }
       attempts.delete(key);
       return json(req, res, 200, { ok: true, name: account.name }, { 'Set-Cookie': memberCookies(req, account, store) });

@@ -9,11 +9,11 @@ const cartEmpty = document.querySelector('#cart-empty');
 const wishlistContent = document.querySelector('#wishlist-content');
 const cartContent = document.querySelector('#cart-content');
 const wishlistMessage = document.querySelector('#wishlist-message');
-const codeStep = document.querySelector('#code-step');
 const shareCodeInput = document.querySelector('#share-code');
 const memberStep = document.querySelector('#member-step');
 const memberName = document.querySelector('#member-name');
 const memberPassword = document.querySelector('#member-password');
+const memberPinConfirm = document.querySelector('#member-pin-confirm');
 const memberGreeting = document.querySelector('#member-greeting');
 const memberNameLabel = document.querySelector('#member-name-label');
 const memberPasswordLabel = document.querySelector('#member-password-label');
@@ -21,7 +21,7 @@ const memberSubmit = document.querySelector('#member-submit');
 const memberNote = document.querySelector('#member-note');
 memberName.required = false;
 memberPassword.required = false;
-shareCodeInput.required = false;
+memberPinConfirm.required = false;
 let memberMode = 'login';
 let rememberedName = '';
 let wishlistSnapshot = '';
@@ -142,35 +142,33 @@ function addPriceOption(list, labelText, priceValue) {
   const price = document.createElement('span'); price.className = 'wish-option-price'; price.textContent = euro.format(priceValue);
   row.append(label, price); list.append(row);
 }
-function showCodeStep() {
-  codeStep.classList.remove('hidden'); memberStep.classList.add('hidden');
-  shareCodeInput.disabled = false;
-  shareCodeInput.required = true; memberName.required = false; memberPassword.required = false;
-  memberName.disabled = true; memberPassword.disabled = true;
-  memberPassword.value = ''; accessError.textContent = '';
-  document.querySelector('#share-code').focus();
-}
 function showMemberStep(mode, name = '') {
-  memberMode = mode; codeStep.classList.add('hidden'); memberStep.classList.remove('hidden');
-  shareCodeInput.disabled = true;
-  memberName.disabled = false; memberPassword.disabled = false;
-  shareCodeInput.required = false;
+  memberMode = mode;
   const registering = mode === 'register';
   if (!registering && name) rememberedName = name;
-  memberName.classList.remove('hidden');
-  memberNameLabel.classList.remove('hidden');
+  document.querySelectorAll('.register-only').forEach((field) => {
+    field.classList.toggle('hidden', !registering);
+    field.querySelectorAll('input').forEach((input) => { input.disabled = !registering; input.required = registering; });
+  });
+  shareCodeInput.value = '';
+  memberPinConfirm.value = '';
+  memberName.disabled = false; memberPassword.disabled = false;
   memberName.required = true;
   memberPassword.required = true;
   memberName.value = name;
   memberPassword.value = '';
-  memberGreeting.textContent = registering ? 'Première connexion ? Créez votre accès à la wishlist.' : name ? `Bonjour ${name}, retrouvez votre wishlist avec votre code.` : 'Entrez votre nom et votre code pour retrouver la wishlist.';
+  memberGreeting.textContent = registering ? 'Créez votre accès en quelques étapes.' : name ? `Bonjour ${name}, entrez votre code pour continuer.` : 'Entrez votre nom et votre code pour retrouver la wishlist.';
   memberPasswordLabel.textContent = 'Code à 4 chiffres';
-  memberPassword.autocomplete = 'off';
+  memberPassword.autocomplete = registering ? 'new-password' : 'current-password';
   memberSubmit.querySelector('span').textContent = registering ? 'Créer mon accès' : 'Ouvrir ma wishlist';
-  document.querySelector('#switch-code').textContent = registering ? 'J’ai déjà un accès' : 'Première connexion ? Rejoindre une wishlist';
-  memberNote.textContent = registering ? 'Choisissez 4 chiffres faciles à retenir, par exemple une date de naissance.' : 'Code oublié ? Demandez à la personne qui vous a invité de renouveler le code de partage.';
+  memberNote.textContent = registering ? 'Choisissez un code facile à retenir, par exemple une date de naissance.' : 'En cas d’oubli, demandez un nouveau code de partage à la personne qui vous a invité.';
+  document.querySelector('#login-tab').classList.toggle('is-active', !registering);
+  document.querySelector('#login-tab').setAttribute('aria-pressed', String(!registering));
+  document.querySelector('#register-tab').classList.toggle('is-active', registering);
+  document.querySelector('#register-tab').setAttribute('aria-pressed', String(registering));
+  document.querySelector('#access-tabs-indicator').classList.toggle('is-register', registering);
   accessError.textContent = '';
-  (registering || !name ? memberName : memberPassword).focus();
+  (registering ? shareCodeInput : name ? memberPassword : memberName).focus();
 }
 async function openWishlist() {
   await refreshWishlist(); showWishlistPanel('wishlist');
@@ -192,31 +190,26 @@ document.querySelector('#wishlist-tab').addEventListener('click', () => showWish
 document.querySelector('#cart-tab').addEventListener('click', () => showWishlistPanel('cart'));
 accessForm.addEventListener('submit', async (event) => {
   event.preventDefault(); accessError.textContent = '';
-  const enteringCode = memberStep.classList.contains('hidden');
-  if (enteringCode && !shareCodeInput.value.trim()) {
-    accessError.textContent = 'Saisissez le code de partage.'; shareCodeInput.focus(); return;
+  if (memberMode === 'register' && !shareCodeInput.value.trim()) {
+    accessError.textContent = 'Saisissez le code privé reçu.'; shareCodeInput.focus(); return;
   }
-  if (!enteringCode && !memberName.value.trim()) {
+  if (!memberName.value.trim()) {
     accessError.textContent = 'Saisissez votre nom.'; memberName.focus(); return;
   }
-  if (!enteringCode && !/^\d{4}$/.test(memberPassword.value)) {
+  if (!/^\d{4}$/.test(memberPassword.value)) {
     accessError.textContent = 'Saisissez un code personnel composé de 4 chiffres.'; memberPassword.focus(); return;
   }
-  const button = enteringCode ? accessForm.querySelector('#code-step button') : memberSubmit;
+  if (memberMode === 'register' && memberPinConfirm.value !== memberPassword.value) {
+    accessError.textContent = 'Les deux codes ne correspondent pas.'; memberPinConfirm.focus(); return;
+  }
+  const button = memberSubmit;
   button.disabled = true;
-  const originalText = button.querySelector('span').textContent;
   button.querySelector('span').textContent = 'Un instant…';
   try {
-    if (enteringCode) {
-      await request('/api/access', { method: 'POST', body: JSON.stringify({ code: new FormData(accessForm).get('code') }) });
-      document.querySelector('#share-code').value = '';
-      showMemberStep('register', rememberedName);
-      return;
-    }
     if (memberMode === 'register') {
-      const created = await request('/api/member/register', { method: 'POST', body: JSON.stringify({ name: memberName.value, pin: memberPassword.value }) });
+      await request('/api/access', { method: 'POST', body: JSON.stringify({ code: shareCodeInput.value }) });
+      const created = await request('/api/member/register', { method: 'POST', body: JSON.stringify({ name: memberName.value, pin: memberPassword.value, confirmPin: memberPinConfirm.value }) });
       rememberedName = created.name;
-      showMemberStep('login', created.name);
     } else {
       const loggedIn = await request('/api/member/login', { method: 'POST', body: JSON.stringify({ name: memberName.value, pin: memberPassword.value }) });
       rememberedName = loggedIn.name;
@@ -225,19 +218,11 @@ accessForm.addEventListener('submit', async (event) => {
   } catch (error) { accessError.textContent = error.message; }
   finally {
     button.disabled = false;
-    button.querySelector('span').textContent = button === memberSubmit
-      ? (memberMode === 'register' ? 'Créer mon accès' : 'Ouvrir ma wishlist')
-      : originalText;
+    button.querySelector('span').textContent = memberMode === 'register' ? 'Créer mon accès' : 'Ouvrir ma wishlist';
   }
 });
-document.querySelector('#switch-code').addEventListener('click', async () => {
-  if (memberMode === 'register') showMemberStep('login', memberName.value.trim() || rememberedName);
-  else {
-    rememberedName = memberName.value.trim() || rememberedName;
-    showCodeStep();
-  }
-});
-document.querySelector('#back-to-login').addEventListener('click', () => showMemberStep('login', rememberedName));
+document.querySelector('#login-tab').addEventListener('click', () => showMemberStep('login', memberName.value.trim() || rememberedName));
+document.querySelector('#register-tab').addEventListener('click', () => showMemberStep('register', ''));
 document.querySelector('#close-list').addEventListener('click', async () => {
   if (wishlistPollTimer) { clearInterval(wishlistPollTimer); wishlistPollTimer = null; }
   await request('/api/member/logout', { method: 'POST', body: '{}' }).catch(() => {});
