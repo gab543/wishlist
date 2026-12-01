@@ -158,6 +158,7 @@ async function supabaseRequest(endpoint, { method = 'GET', body, prefer } = {}) 
   if (!response.ok) {
     const error = new Error(`Supabase HTTP ${response.status}${result?.code ? ` (${result.code})` : ''}: ${result?.message || result?.hint || response.statusText}`);
     error.status = response.status;
+    error.code = 'SUPABASE_API_ERROR';
     throw error;
   }
   return result;
@@ -720,9 +721,18 @@ async function handle(req, res) {
 
 function requestHandler(req, res) {
   return handle(req, res).catch((error) => {
-    console.error('Erreur serveur:', error.message, error.cause?.code || '', error.cause?.message || '');
+    const url = new URL(req.url, 'http://localhost');
+    console.error(`Erreur serveur ${req.method} ${url.pathname}:`, error.message, error.cause?.code || '', error.cause?.message || '');
     if (!res.headersSent) {
       if (error.code === 'SUPABASE_UNREACHABLE') send(res, 503, { error: 'Le serveur n’arrive pas à joindre Supabase. Vérifiez l’URL Supabase et l’accès réseau du serveur.' });
+      else if (error.code === 'SUPABASE_API_ERROR') {
+        const detail = error.status === 401 || error.status === 403
+          ? 'Supabase refuse la clé secrète du serveur. Vérifiez SUPABASE_SECRET_KEY dans l’environnement utilisé.'
+          : error.status === 404
+            ? 'La table demandée est introuvable. Vérifiez que supabase/schema.sql a été exécuté dans le projet Supabase indiqué par SUPABASE_URL.'
+            : `Supabase a refusé la requête (HTTP ${error.status}). Consultez les logs du serveur pour le détail.`;
+        send(res, 503, { error: detail });
+      }
       else send(res, 500, { error: 'Une erreur est survenue. Réessaie dans un instant.' });
     }
     else res.end();
