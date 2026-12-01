@@ -26,16 +26,19 @@ Soigne les animations : transitions fluides, apparitions discrètes, légers mou
 - Première connexion : le visiteur choisit « Rejoindre une wishlist », saisit le code de partage, puis choisit son nom et son code personnel à 4 chiffres.
 - Le nom peut être prérempli sur le même navigateur, mais reste modifiable.
 - Accès en lecture seule à l’unique wishlist ; renouveler le code invalide les accès visiteurs existants.
+- Les visiteurs peuvent ajouter un article disponible à leur panier personnel. Une réservation dure jusqu’à ce que son propriétaire la retire et masque l’article aux autres visiteurs.
+- Les visiteurs peuvent confirmer un achat ; l’article reste visible pour tous avec le statut « Acheté ».
+- Le panier réserve l’article entier, sans choisir parmi ses variantes de prix. Les réservations restent persistantes dans Supabase et une actualisation périodique synchronise les listes ouvertes.
 - Tableau de bord administrateur pour créer, consulter, modifier et supprimer des articles.
 - Un article peut avoir un nom, une description, une image, un prix indicatif, une catégorie et un lien externe.
 - Permettre de gérer le titre et la description de la wishlist, ainsi que de renouveler son code de partage.
 - Prévoir des états vides, chargement, erreur et code invalide, avec des messages compréhensibles.
 - Les liens externes s’ouvrent de façon sûre et clairement identifiable.
-- N’ajoute pas de réservation, paiement ou autre fonctionnalité non demandée.
+- N’ajoute pas de paiement ou autre fonctionnalité non demandée.
 
 ## Sécurité et données
 
-Le code public sert uniquement à consulter une liste : il ne doit jamais donner accès à l’administration ni permettre de modifier des données. Protège les routes et opérations admin avec le mécanisme d’authentification existant. Si le projet n’en a pas, signale-le et propose une solution adaptée au dépôt plutôt que de laisser l’administration ouverte.
+Le code de partage sert à créer un accès visiteur et ne donne jamais accès à l’administration. Les visiteurs peuvent uniquement gérer leurs propres réservations et confirmer un achat ; ils ne peuvent pas modifier les articles de la wishlist. Protège les routes et opérations admin avec le mécanisme d’authentification existant. Si le projet n’en a pas, signale-le et propose une solution adaptée au dépôt plutôt que de laisser l’administration ouverte.
 
 Les codes de partage doivent être difficiles à deviner et leur validation ne doit pas révéler si d’autres codes existent. Ne mets pas de données sensibles dans le code client. N’utilise pas de fausses données comme si elles étaient persistées : branche les écrans sur le stockage existant ou indique clairement ce qui manque pour rendre l’application réellement fonctionnelle.
 

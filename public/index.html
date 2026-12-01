@@ -50,9 +50,11 @@
       <div class="hero-bottom"><span>FAIT AVEC ATTENTION</span><span class="bottom-sprout">✳</span><span>PARTAGÉ EN PRIVÉ</span></div>
     </section>
     <section class="wishlist-section hidden" id="wishlist-view" aria-live="polite">
-      <div class="list-heading"><div><p class="eyebrow"><span class="eyebrow-line"></span>MA PETITE SÉLECTION</p><h1 id="list-title" tabindex="-1"></h1><p class="list-description" id="list-description"></p></div><button class="text-button" id="close-list" type="button">← <span>Retour</span></button></div>
-      <div class="items-grid" id="items-grid"></div>
-      <div class="empty-state hidden" id="empty-state"><span class="empty-flower" aria-hidden="true">✳</span><h2>Le jardin prend forme.</h2><p>La sélection sera bientôt enrichie.</p></div>
+      <div class="list-heading"><div><p class="eyebrow"><span class="eyebrow-line"></span>MA PETITE SÉLECTION</p><h1 id="list-title" tabindex="-1"></h1><p class="list-description" id="list-description"></p></div></div>
+      <div class="list-controls" role="group" aria-label="Afficher la liste ou le panier"><button class="text-button" id="wishlist-tab" type="button" aria-pressed="true">La wishlist</button><button class="text-button" id="cart-tab" type="button" aria-pressed="false">Mon panier <span id="cart-count">0</span></button><button class="text-button list-exit" id="close-list" type="button">← Retour</button></div>
+      <p class="cart-message" id="wishlist-message" role="status" aria-live="polite"></p>
+      <div id="wishlist-content"><div class="items-grid" id="items-grid"></div><div class="empty-state hidden" id="empty-state"><span class="empty-flower" aria-hidden="true">✳</span><h2>Aucun article disponible pour le moment.</h2><p>Les articles réservés par un proche n’apparaissent pas dans cette liste.</p></div></div>
+      <div id="cart-content" class="hidden"><h2 class="cart-heading">Mon panier</h2><div class="cart-list" id="cart-list"></div><div class="empty-state hidden" id="cart-empty"><span class="empty-flower" aria-hidden="true">✳</span><h2>Votre panier est vide.</h2><p>Ajoutez-y les articles qui vous intéressent.</p></div></div>
       <footer class="list-footer"><span>UNE LISTE PERSONNELLE, PARTAGÉE AVEC SOIN</span><span>✳</span></footer>
     </section>
   </main>

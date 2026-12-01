@@ -159,6 +159,22 @@ async function getStoredStore() {
   if (!Array.isArray(rows)) throw new Error('Supabase returned an unexpected wishlist_state response.');
   return rows[0]?.state || null;
 }
+async function getItemClaims() {
+  const rows = await supabaseRequest('wishlist_item_claims?select=item_id,member_id,status');
+  if (!Array.isArray(rows)) throw new Error('Supabase returned an unexpected wishlist_item_claims response.');
+  return rows;
+}
+async function runItemClaimAction(action, itemId, memberId) {
+  const result = await supabaseRequest(`rpc/${action}`, {
+    method: 'POST', body: { p_item_id: itemId, p_member_id: memberId },
+  });
+  return result === true;
+}
+function currentVisitor(req, store) {
+  const grant = accessGrant(req);
+  if (!grant || grant.codeHash !== store.shareCodeHash) return null;
+  return (store.visitorAccounts || []).find((account) => account.id === grant.memberId) || null;
+}
 function createInitialStore() {
   const shareCode = makeCode();
   return { title: 'Les belles choses', description: 'Une sélection de choses qui me feraient plaisir.', shareCodeHash: hash(shareCode), shareCodeEncrypted: encryptShareCode(shareCode), visitorAuthVersion: 2, items: [], visitorAccounts: [] };
@@ -371,7 +387,9 @@ function requestPage(url, addresses) {
       const contentType = response.headers['content-type'] || '';
       if (status < 200 || status >= 300 || (contentType && !/^text\/(html|xhtml\+xml)\b/i.test(contentType))) {
         const contentType = response.headers['content-type'] || '(missing content-type)';
-        response.resume(); reject(new Error(`HTTPS response ${status}; content-type: ${contentType}`)); return;
+        response.resume();
+        const error = new Error(`HTTPS response ${status}; content-type: ${contentType}`); error.status = status;
+        reject(error); return;
       }
       const chunks = []; let size = 0;
       response.on('data', (chunk) => {
@@ -441,7 +459,10 @@ function requestPageWithCurl(url, addresses) {
       if ([301, 302, 303, 307, 308].includes(status)) { resolve({ redirect: headers.location || '' }); return; }
       const contentType = headers['content-type'] || '';
       const body = output.subarray(cursor);
-      if (status < 200 || status >= 300 || (contentType && !/^text\/(html|xhtml\+xml)\b/i.test(contentType))) { fail(new Error(`curl received HTTP ${status}; content-type: ${contentType || '(missing content-type)'}`)); return; }
+      if (status < 200 || status >= 300 || (contentType && !/^text\/(html|xhtml\+xml)\b/i.test(contentType))) {
+        const error = new Error(`curl received HTTP ${status}; content-type: ${contentType || '(missing content-type)'}`); error.status = status;
+        fail(error); return;
+      }
       if (!contentType && !looksLikeHtml(body)) { fail(new Error(`curl received HTTP ${status} without Content-Type; response body is not recognizable as HTML`)); return; }
       resolve({ html: body.toString('utf8') });
     });
@@ -461,7 +482,14 @@ async function fetchProductMetadata(rawUrl, redirects = 0) {
   catch (error) {
     if (!isAmazonRetailHost(url.hostname)) throw error;
     try { result = await requestPage(url, addresses); }
-    catch (fallbackError) { throw new Error(`${error.message}; Node HTTPS fallback: ${fallbackError.message}`); }
+    catch (fallbackError) {
+      if (error.status === 503 && fallbackError.status === 503) {
+        const blocked = new Error('amazon_http_503');
+        blocked.debug = `${error.message}; Node HTTPS fallback: ${fallbackError.message}`;
+        throw blocked;
+      }
+      throw new Error(`${error.message}; Node HTTPS fallback: ${fallbackError.message}`);
+    }
   }
   if (result.redirect) {
     if (redirects >= 3) throw new Error('too_many_redirects');
@@ -592,10 +620,33 @@ async function handle(req, res) {
     }
     if (url.pathname === '/api/wishlist' && req.method === 'GET') {
       const store = await readStore();
-      const grant = accessGrant(req);
-      const member = grant && grant.codeHash === store.shareCodeHash && (store.visitorAccounts || []).find((account) => account.id === grant.memberId);
+      const member = currentVisitor(req, store);
       if (!member) return json(req, res, 401, { error: 'Connectez-vous pour consulter la liste.' });
-      return json(req, res, 200, { title: store.title, description: store.description, items: store.items });
+      const claims = await getItemClaims();
+      const claimByItem = new Map(claims.map((claim) => [claim.item_id, claim]));
+      const items = store.items.flatMap((item) => {
+        const claim = claimByItem.get(item.id);
+        if (claim?.status === 'reserved' && claim.member_id !== member.id) return [];
+        return [{ ...item, claimStatus: claim?.status === 'purchased' ? 'purchased' : claim?.status === 'reserved' ? 'reserved' : null }];
+      });
+      const cart = store.items.filter((item) => {
+        const claim = claimByItem.get(item.id);
+        return claim?.status === 'reserved' && claim.member_id === member.id;
+      });
+      return json(req, res, 200, { title: store.title, description: store.description, items, cart });
+    }
+    const purchaseRoute = url.pathname.match(/^\/api\/cart\/([\w-]+)\/purchase$/);
+    const cartRoute = url.pathname.match(/^\/api\/cart\/([\w-]+)$/);
+    if ((purchaseRoute && req.method === 'POST') || (cartRoute && (req.method === 'POST' || req.method === 'DELETE'))) {
+      const itemId = (purchaseRoute || cartRoute)[1];
+      const store = await readStore();
+      const member = currentVisitor(req, store);
+      if (!member) return json(req, res, 401, { error: 'Connectez-vous pour gérer votre panier.' });
+      if (!store.items.some((item) => item.id === itemId)) return json(req, res, 404, { error: 'Article introuvable.' });
+      const action = purchaseRoute ? 'purchase_wishlist_item' : req.method === 'DELETE' ? 'release_wishlist_item' : 'reserve_wishlist_item';
+      const changed = await runItemClaimAction(action, itemId, member.id);
+      if (!changed) return json(req, res, 409, { error: purchaseRoute ? 'Cet article n’est plus dans votre panier.' : req.method === 'DELETE' ? 'Cet article n’est plus réservé par vous.' : 'Cet article n’est plus disponible.' });
+      return json(req, res, 200, { ok: true });
     }
     if (url.pathname === '/api/admin/session' && req.method === 'GET') return json(req, res, 200, { authenticated: hasSession(req) });
     if (!hasSession(req)) return json(req, res, 401, { error: 'Connecte-toi pour accéder à cette page.' });
@@ -617,6 +668,7 @@ async function handle(req, res) {
         attempts.set(key, entry);
         const debug = String(error.message || error).slice(0, 4000);
         if (error.message === 'invalid_url' || error.message === 'host_not_public') return json(req, res, 400, { error: 'Utilise un lien HTTPS public, sans identifiant ni port personnalisé.', debug });
+        if (error.message === 'amazon_http_503') return json(req, res, 503, { error: 'Amazon a répondu HTTP 503 au serveur. L’import automatique est indisponible pour le moment : réessaie plus tard ou complète les champs manuellement.', debug: String(error.debug || '').slice(0, 4000) });
         if (error.message === 'metadata_missing') return json(req, res, 422, { error: 'Aucune information produit détectée. Tu peux compléter les champs manuellement.', debug });
         return json(req, res, 422, { error: 'Cette page ne peut pas être lue automatiquement. Tu peux compléter les champs manuellement.', debug });
       }
@@ -647,10 +699,15 @@ async function handle(req, res) {
         store.items[index] = normalizeItem(body, itemRoute[1]);
       }
       await writeStore(store);
+      if (req.method === 'DELETE') {
+        const query = new URLSearchParams({ item_id: `eq.${itemRoute[1]}` });
+        await supabaseRequest(`wishlist_item_claims?${query}`, { method: 'DELETE', prefer: 'return=minimal' });
+      }
       return json(req, res, 200, { ok: true });
     }
     if (url.pathname === '/api/admin/share-code' && req.method === 'POST') {
       const code = makeCode(); store.shareCodeHash = hash(code); store.shareCodeEncrypted = encryptShareCode(code); store.visitorAccounts = []; await writeStore(store);
+      await supabaseRequest('wishlist_item_claims?status=eq.reserved', { method: 'DELETE', prefer: 'return=minimal' });
       return json(req, res, 200, { code });
     }
     if (url.pathname === '/api/admin/share-code' && req.method === 'GET') {
