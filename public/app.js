@@ -138,7 +138,7 @@ async function refreshWishlist({ announce = false } = {}) {
   renderItems(items); renderCart(cart);
   const budgetHint = document.querySelector('#budget-hint');
   budgetHint.classList.toggle('hidden', memberBudget === null);
-  if (memberBudget !== null) budgetHint.textContent = `Les articles à ${euro.format(memberBudget)} maximum apparaissent en premier. Toute la wishlist reste visible.`;
+  if (memberBudget !== null) budgetHint.textContent = `Les cadeaux accessibles avec votre budget de ${euro.format(memberBudget)} apparaissent en premier. Toute la wishlist reste visible.`;
   document.querySelector('#cart-count').textContent = String(cart.length);
   if (announce && changed) wishlistMessage.textContent = 'La liste vient d’être mise à jour.';
   return true;
