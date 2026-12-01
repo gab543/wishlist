@@ -31,6 +31,8 @@ let memberMode = 'login';
 let rememberedName = '';
 let newUser = false;
 let memberBudget = null;
+let wishlistItems = [];
+let itemSortMode = 'recommended';
 let wishlistSnapshot = '';
 let wishlistPollTimer = null;
 const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
@@ -125,8 +127,9 @@ async function refreshWishlist({ announce = false } = {}) {
   const data = await request('/api/wishlist');
   const cart = Array.isArray(data.cart) ? data.cart : [];
   memberBudget = typeof data.budget === 'number' && Number.isFinite(data.budget) ? data.budget : null;
-  const items = sortItemsForBudget(data.items, memberBudget);
-  const snapshot = JSON.stringify({ title: data.title, description: data.description, items, cart, budget: memberBudget });
+  wishlistItems = data.items;
+  const items = sortItemsForBudget(wishlistItems, memberBudget, itemSortMode);
+  const snapshot = JSON.stringify({ title: data.title, description: data.description, items: wishlistItems, cart, budget: memberBudget });
   if (snapshot === wishlistSnapshot) return false;
   const changed = Boolean(wishlistSnapshot);
   wishlistSnapshot = snapshot;
@@ -162,17 +165,23 @@ function itemMinimumPrice(item) {
     .filter((price) => typeof price === 'number' && Number.isFinite(price) && price >= 0);
   return prices.length ? Math.min(...prices) : null;
 }
-function sortItemsForBudget(items, budget) {
-  if (typeof budget !== 'number' || !Number.isFinite(budget)) return items;
-  return items.map((item, index) => ({ item, index, price: itemMinimumPrice(item) }))
-    .sort((a, b) => {
+function sortItemsForBudget(items, budget, mode = 'recommended') {
+  const pricedItems = items.map((item, index) => ({ item, index, price: itemMinimumPrice(item) }));
+  if (mode === 'ascending' || (mode === 'recommended' && (typeof budget !== 'number' || !Number.isFinite(budget)))) {
+    pricedItems.sort((a, b) => {
+      if (a.price === null || b.price === null) return a.price === b.price ? a.index - b.index : a.price === null ? 1 : -1;
+      return a.price - b.price || a.index - b.index;
+    });
+  } else if (typeof budget === 'number' && Number.isFinite(budget)) {
+    pricedItems.sort((a, b) => {
       const aFits = a.price !== null && a.price <= budget;
       const bFits = b.price !== null && b.price <= budget;
       if (aFits !== bFits) return aFits ? -1 : 1;
       if (aFits && a.price !== b.price) return a.price - b.price;
       return a.index - b.index;
-    })
-    .map(({ item, price }) => ({ ...item, fitsBudget: price !== null && price <= budget }));
+    });
+  }
+  return pricedItems.map(({ item, price }) => ({ ...item, fitsBudget: typeof budget === 'number' && price !== null && price <= budget }));
 }
 function showMemberStep(mode, name = '') {
   memberMode = mode;
@@ -227,6 +236,10 @@ function showWishlistPanel(panel) {
 }
 document.querySelector('#wishlist-tab').addEventListener('click', () => showWishlistPanel('wishlist'));
 document.querySelector('#cart-tab').addEventListener('click', () => showWishlistPanel('cart'));
+document.querySelector('#price-sort').addEventListener('change', (event) => {
+  itemSortMode = event.target.value;
+  renderItems(sortItemsForBudget(wishlistItems, memberBudget, itemSortMode));
+});
 accessForm.addEventListener('submit', async (event) => {
   event.preventDefault(); accessError.textContent = '';
   if (memberMode === 'register' && !shareCodeInput.value.trim()) {
