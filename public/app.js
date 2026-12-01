@@ -9,6 +9,11 @@ const cartEmpty = document.querySelector('#cart-empty');
 const wishlistContent = document.querySelector('#wishlist-content');
 const cartContent = document.querySelector('#cart-content');
 const wishlistMessage = document.querySelector('#wishlist-message');
+const wishlistMainContent = document.querySelector('#wishlist-main-content');
+const budgetStep = document.querySelector('#budget-step');
+const budgetForm = document.querySelector('#budget-form');
+const budgetInput = document.querySelector('#member-budget');
+const budgetError = document.querySelector('#budget-error');
 const shareCodeInput = document.querySelector('#share-code');
 const memberStep = document.querySelector('#member-step');
 const memberName = document.querySelector('#member-name');
@@ -24,6 +29,8 @@ memberPassword.required = false;
 memberPinConfirm.required = false;
 let memberMode = 'login';
 let rememberedName = '';
+let newUser = false;
+let memberBudget = null;
 let wishlistSnapshot = '';
 let wishlistPollTimer = null;
 const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
@@ -65,6 +72,9 @@ function renderItems(items) {
       media.append(ribbon);
     }
     content.append(media);
+    if (item.fitsBudget) {
+      const fitBadge = document.createElement('span'); fitBadge.className = 'budget-fit-badge'; fitBadge.textContent = 'Dans votre budget'; content.append(fitBadge);
+    }
     if (item.category) { const category = document.createElement('p'); category.className = 'wish-category'; category.textContent = item.category; content.append(category); }
     const title = document.createElement('h2'); title.textContent = item.name; content.append(title);
     if (item.description) { const description = document.createElement('p'); description.className = 'wish-description'; description.textContent = item.description; content.append(description); }
@@ -114,13 +124,18 @@ function renderCart(items) {
 async function refreshWishlist({ announce = false } = {}) {
   const data = await request('/api/wishlist');
   const cart = Array.isArray(data.cart) ? data.cart : [];
-  const snapshot = JSON.stringify({ title: data.title, description: data.description, items: data.items, cart });
+  memberBudget = typeof data.budget === 'number' && Number.isFinite(data.budget) ? data.budget : null;
+  const items = sortItemsForBudget(data.items, memberBudget);
+  const snapshot = JSON.stringify({ title: data.title, description: data.description, items, cart, budget: memberBudget });
   if (snapshot === wishlistSnapshot) return false;
   const changed = Boolean(wishlistSnapshot);
   wishlistSnapshot = snapshot;
   document.querySelector('#list-title').textContent = data.title;
   document.querySelector('#list-description').textContent = data.description;
-  renderItems(data.items); renderCart(cart);
+  renderItems(items); renderCart(cart);
+  const budgetHint = document.querySelector('#budget-hint');
+  budgetHint.classList.toggle('hidden', memberBudget === null);
+  if (memberBudget !== null) budgetHint.textContent = `Les articles à ${euro.format(memberBudget)} maximum apparaissent en premier. Toute la wishlist reste visible.`;
   document.querySelector('#cart-count').textContent = String(cart.length);
   if (announce && changed) wishlistMessage.textContent = 'La liste vient d’être mise à jour.';
   return true;
@@ -141,6 +156,23 @@ function addPriceOption(list, labelText, priceValue) {
   const label = document.createElement('span'); label.className = 'wish-option-label'; label.textContent = labelText;
   const price = document.createElement('span'); price.className = 'wish-option-price'; price.textContent = euro.format(priceValue);
   row.append(label, price); list.append(row);
+}
+function itemMinimumPrice(item) {
+  const prices = [item.price, ...(Array.isArray(item.variants) ? item.variants.map((variant) => variant.price) : [])]
+    .filter((price) => typeof price === 'number' && Number.isFinite(price) && price >= 0);
+  return prices.length ? Math.min(...prices) : null;
+}
+function sortItemsForBudget(items, budget) {
+  if (typeof budget !== 'number' || !Number.isFinite(budget)) return items;
+  return items.map((item, index) => ({ item, index, price: itemMinimumPrice(item) }))
+    .sort((a, b) => {
+      const aFits = a.price !== null && a.price <= budget;
+      const bFits = b.price !== null && b.price <= budget;
+      if (aFits !== bFits) return aFits ? -1 : 1;
+      if (aFits && a.price !== b.price) return a.price - b.price;
+      return a.index - b.index;
+    })
+    .map(({ item, price }) => ({ ...item, fitsBudget: price !== null && price <= budget }));
 }
 function showMemberStep(mode, name = '') {
   memberMode = mode;
@@ -170,12 +202,19 @@ function showMemberStep(mode, name = '') {
   accessError.textContent = '';
   (registering ? shareCodeInput : name ? memberPassword : memberName).focus();
 }
-async function openWishlist() {
-  await refreshWishlist(); showWishlistPanel('wishlist');
+async function openWishlist({ requireBudget = false } = {}) {
+  await refreshWishlist();
   gateView.classList.add('hidden'); wishlistView.classList.remove('hidden');
+  budgetStep.classList.toggle('hidden', !requireBudget);
+  wishlistMainContent.classList.toggle('hidden', requireBudget);
+  if (requireBudget) { budgetInput.value = ''; budgetError.textContent = ''; budgetInput.focus(); return; }
+  showWishlistPanel('wishlist');
+  startWishlistPolling();
+}
+function startWishlistPolling() {
   if (wishlistPollTimer) clearInterval(wishlistPollTimer);
   wishlistPollTimer = setInterval(() => {
-    if (!document.hidden && !wishlistView.classList.contains('hidden')) refreshWishlist({ announce: true }).catch(() => {});
+    if (!document.hidden && !wishlistView.classList.contains('hidden') && budgetStep.classList.contains('hidden')) refreshWishlist({ announce: true }).catch(() => {});
   }, 15_000);
   wishlistView.querySelector('h1').focus?.();
 }
@@ -210,17 +249,43 @@ accessForm.addEventListener('submit', async (event) => {
       await request('/api/access', { method: 'POST', body: JSON.stringify({ code: shareCodeInput.value }) });
       const created = await request('/api/member/register', { method: 'POST', body: JSON.stringify({ name: memberName.value, pin: memberPassword.value, confirmPin: memberPinConfirm.value }) });
       rememberedName = created.name;
+      newUser = created.newUser === true;
     } else {
       const loggedIn = await request('/api/member/login', { method: 'POST', body: JSON.stringify({ name: memberName.value, pin: memberPassword.value }) });
       rememberedName = loggedIn.name;
+      newUser = loggedIn.newUser === true;
     }
-    await openWishlist();
+    await openWishlist({ requireBudget: newUser });
   } catch (error) { accessError.textContent = error.message; }
   finally {
     button.disabled = false;
     button.querySelector('span').textContent = memberMode === 'register' ? 'Créer mon accès' : 'Ouvrir ma wishlist';
   }
 });
+async function saveMemberBudget(budget) {
+  budgetError.textContent = '';
+  const saveButton = budgetForm.querySelector('.budget-submit');
+  const skipButton = document.querySelector('#skip-budget');
+  saveButton.disabled = true; skipButton.disabled = true;
+  try {
+    await request('/api/member/budget', { method: 'POST', body: JSON.stringify({ budget }) });
+    newUser = false;
+    await refreshWishlist();
+    budgetStep.classList.add('hidden'); wishlistMainContent.classList.remove('hidden');
+    showWishlistPanel('wishlist'); startWishlistPolling();
+  } catch (error) { budgetError.textContent = error.message; }
+  finally { saveButton.disabled = false; skipButton.disabled = false; }
+}
+budgetForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const budget = Number(budgetInput.value);
+  if (!budgetInput.value.trim() || !Number.isFinite(budget) || budget < 1 || budget > 100_000) {
+    budgetError.textContent = 'Saisissez un montant entre 1 € et 100 000 €, ou continuez sans budget.';
+    budgetInput.focus(); return;
+  }
+  saveMemberBudget(budget);
+});
+document.querySelector('#skip-budget').addEventListener('click', () => saveMemberBudget(null));
 document.querySelector('#login-tab').addEventListener('click', () => showMemberStep('login', memberName.value.trim() || rememberedName));
 document.querySelector('#register-tab').addEventListener('click', () => showMemberStep('register', ''));
 document.querySelector('#close-list').addEventListener('click', async () => {

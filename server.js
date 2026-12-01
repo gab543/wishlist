@@ -114,6 +114,7 @@ function memberCookies(req, account, store) {
 }
 function validMemberName(value) { return typeof value === 'string' && value.trim().length >= 2 && value.trim().length <= 80; }
 function validMemberPin(value) { return typeof value === 'string' && /^\d{4}$/.test(value); }
+function validMemberBudget(value) { return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 100_000); }
 function send(res, status, body, headers = {}) {
   const content = typeof body === 'string' ? body : JSON.stringify(body);
   res.writeHead(status, { 'Content-Type': typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', ...headers });
@@ -581,10 +582,10 @@ async function handle(req, res) {
       if (existingAccount) return json(req, res, 409, { error: 'Ce nom a déjà un accès. Revenez à Connexion ou choisissez un autre nom.' });
       const salt = crypto.randomBytes(16).toString('hex');
       const passwordHash = (await scrypt(body.pin, salt, 64)).toString('hex');
-      const account = { id: crypto.randomUUID(), name, nameKey, salt, passwordHash };
+      const account = { id: crypto.randomUUID(), name, nameKey, salt, passwordHash, budgetConfigured: false, budget: null };
       store.visitorAccounts.push(account);
       await writeStore(store);
-      return json(req, res, 201, { ok: true, name }, { 'Set-Cookie': [
+      return json(req, res, 201, { ok: true, name, newUser: true }, { 'Set-Cookie': [
         ...memberCookies(req, account, store),
         `herbier_enrollment=; ${cookieOptions(req)}; Max-Age=0`,
       ] });
@@ -609,7 +610,18 @@ async function handle(req, res) {
         return json(req, res, account ? 401 : 404, { error: account ? 'Le code à 4 chiffres ne correspond pas à ce nom.' : 'Aucun accès trouvé pour ce nom. Sélectionnez « Première visite » pour en créer un.' });
       }
       attempts.delete(key);
-      return json(req, res, 200, { ok: true, name: account.name }, { 'Set-Cookie': memberCookies(req, account, store) });
+      return json(req, res, 200, { ok: true, name: account.name, newUser: account.budgetConfigured !== true }, { 'Set-Cookie': memberCookies(req, account, store) });
+    }
+    if (url.pathname === '/api/member/budget' && req.method === 'POST') {
+      const body = await readBody(req).catch(() => ({}));
+      const store = await readStore();
+      const member = currentVisitor(req, store);
+      if (!member) return json(req, res, 401, { error: 'Connectez-vous pour enregistrer votre budget.' });
+      if (!validMemberBudget(body.budget)) return json(req, res, 400, { error: 'Saisissez un montant entre 1 € et 100 000 €, ou continuez sans budget.' });
+      member.budget = body.budget;
+      member.budgetConfigured = true;
+      await writeStore(store);
+      return json(req, res, 200, { ok: true });
     }
     if (url.pathname === '/api/wishlist' && req.method === 'GET') {
       const store = await readStore();
@@ -626,7 +638,7 @@ async function handle(req, res) {
         const claim = claimByItem.get(item.id);
         return claim?.status === 'reserved' && claim.member_id === member.id;
       });
-      return json(req, res, 200, { title: store.title, description: store.description, items, cart });
+      return json(req, res, 200, { title: store.title, description: store.description, items, cart, budget: member.budgetConfigured === true ? member.budget : null });
     }
     const purchaseRoute = url.pathname.match(/^\/api\/cart\/([\w-]+)\/purchase$/);
     const cartRoute = url.pathname.match(/^\/api\/cart\/([\w-]+)$/);
