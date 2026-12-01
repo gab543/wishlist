@@ -141,9 +141,17 @@ async function supabaseRequest(endpoint, { method = 'GET', body, prefer } = {}) 
   if (!SUPABASE_SECRET_KEY.startsWith('sb_secret_')) headers.Authorization = `Bearer ${SUPABASE_SECRET_KEY}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (prefer) headers.Prefer = prefer;
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10_000),
-  });
+  let response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10_000),
+    });
+  } catch (cause) {
+    const error = new Error('Impossible de joindre Supabase. Vérifiez son URL et la connexion réseau du serveur.');
+    error.code = 'SUPABASE_UNREACHABLE';
+    error.cause = cause;
+    throw error;
+  }
   const text = await response.text();
   let result = null;
   if (text) { try { result = JSON.parse(text); } catch { result = text; } }
@@ -712,8 +720,11 @@ async function handle(req, res) {
 
 function requestHandler(req, res) {
   return handle(req, res).catch((error) => {
-    console.error('Erreur serveur:', error.message);
-    if (!res.headersSent) send(res, 500, { error: 'Une erreur est survenue. Réessaie dans un instant.' });
+    console.error('Erreur serveur:', error.message, error.cause?.code || '', error.cause?.message || '');
+    if (!res.headersSent) {
+      if (error.code === 'SUPABASE_UNREACHABLE') send(res, 503, { error: 'Le serveur n’arrive pas à joindre Supabase. Vérifiez l’URL Supabase et l’accès réseau du serveur.' });
+      else send(res, 500, { error: 'Une erreur est survenue. Réessaie dans un instant.' });
+    }
     else res.end();
   });
 }
